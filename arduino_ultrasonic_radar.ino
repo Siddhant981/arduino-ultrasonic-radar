@@ -1,77 +1,77 @@
 #include <Servo.h>
 
-Servo servo_9; 
+namespace {
+constexpr byte TRIG_PIN = 10;
+constexpr byte ECHO_PIN = 8;
+constexpr byte SERVO_PIN = 9;
+constexpr byte LED_PIN = 11;
 
-int trigPin = 10; 
-int echoPin = 8; 
-int ledPin = 11; 
+constexpr unsigned long ECHO_TIMEOUT_US = 30000UL;
+constexpr float SOUND_SPEED_CM_PER_US = 0.0343f;
+constexpr float ALERT_DISTANCE_CM = 100.0f;
 
-int distance; 
-long duration; 
-int angle =0; 
+Servo scanner;
 
-void setup() 
-{ 
-pinMode(trigPin, OUTPUT); 
-pinMode(echoPin, INPUT); 
-pinMode(ledPin, OUTPUT); 
+float measureDistanceCm() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
 
-servo_9.attach(9); 
-Serial.begin(9600); 
+  const unsigned long duration =
+      pulseIn(ECHO_PIN, HIGH, ECHO_TIMEOUT_US);
 
-} 
+  if (duration == 0) {
+    return -1.0f;  // No echo received before the timeout.
+  }
 
-void loop() { 
+  return (duration * SOUND_SPEED_CM_PER_US) / 2.0f;
+}
 
-for (angle =0; angle <= 180; angle++) { 
+void scanAtAngle(int angleDegrees) {
+  scanner.write(angleDegrees);
+  delay(30);  // Allow the servo to approach the requested position.
 
-servo_9.write(angle); 
-delay(30); 
+  const float distanceCm = measureDistanceCm();
+  const bool objectInRange =
+      distanceCm >= 0.0f && distanceCm <= ALERT_DISTANCE_CM;
 
-digitalWrite(trigPin,LOW); 
-delayMicroseconds(2); 
-digitalWrite(trigPin,HIGH); 
-delayMicroseconds(10); 
-digitalWrite(trigPin,LOW); 
+  digitalWrite(LED_PIN, objectInRange ? HIGH : LOW);
 
-duration = pulseIn(echoPin,HIGH); 
-distance = duration * 0.034 / 2; 
+  Serial.print(F("Angle: "));
+  Serial.print(angleDegrees);
+  Serial.print(F(" deg | Distance: "));
 
-Serial.print("Angle: "); 
-Serial.print(angle); 
-Serial.print(" | Distance; "); 
-Serial.print(distance); 
-Serial.println("cm"); 
+  if (distanceCm < 0.0f) {
+    Serial.println(F("No echo"));
+  } else {
+    Serial.print(distanceCm, 1);
+    Serial.println(F(" cm"));
+  }
+}
+}  // namespace
 
-for (angle =180; angle >= 0; angle--) { 
+void setup() {
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(LED_PIN, OUTPUT);
 
-servo_9.write(angle); 
-delay(30); 
+  digitalWrite(TRIG_PIN, LOW);
+  digitalWrite(LED_PIN, LOW);
 
-digitalWrite(trigPin, LOW); 
-delayMicroseconds(2); 
-digitalWrite(trigPin, HIGH); 
-delayMicroseconds(10); 
-digitalWrite(trigPin, LOW); 
+  scanner.attach(SERVO_PIN);
+  Serial.begin(9600);
+  scanner.write(0);
+  delay(500);
+}
 
-duration = pulseIn(echoPin, HIGH); 
-distance = duration * 0.034 / 2; 
+void loop() {
+  for (int angle = 0; angle <= 180; ++angle) {
+    scanAtAngle(angle);
+  }
 
-Serial.print("Angle: "); 
-Serial.print(angle); 
-Serial.print(" | Distance; "); 
-Serial.print(distance); 
-Serial.println("cm"); 
-
-if (distance > 0 && distance <= 100) { 
-
-digitalWrite(ledPin, HIGH); 
-
-} 
-else 
-{ 
-digitalWrite(ledPin, LOW); 
-} 
-} 
-} 
-} 
+  for (int angle = 180; angle >= 0; --angle) {
+    scanAtAngle(angle);
+  }
+}
